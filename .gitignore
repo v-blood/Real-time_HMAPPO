@@ -11,3 +11,7 @@
 /data/
 /logs/
 /models/
+
+# Python 编译缓存
+__pycache__/
+*.py[cod]

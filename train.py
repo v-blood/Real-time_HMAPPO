@@ -11,10 +11,10 @@ from src.configs.params_config import Config
 from src.envs.scheduling_env import SchedulingEnv
 from src.agents.hmappo_agents import ObjectiveAgent, JobAgent, MachineAgent
 from src.agents.base_agent import Memory
-from src.envs.instance_generator import InstanceGenerator
+from src.envs.instance_generator import InstanceGenerator, load_instance_from_csv
 
 
-def train():
+def train(save_to_csv=True):
     """
     主训练函数，实现论文中的 HMAPPO 分层训练算法 (Algorithm 2)，
     并包含模型保存和日志记录功能。
@@ -103,13 +103,16 @@ def train():
         epoch_obj_actor_losses = []
         epoch_obj_critic_losses = []
         # 1. 生成一个新的随机实例
-        instance_path = os.path.join("data", f"epoch_{epoch}_instance")
-        instance_generator.generate(save_path=instance_path)
+        instance_path = None
+        if save_to_csv:
+            instance_path = os.path.join("data", f"epoch_{epoch}_instance")
+
+        num_machines, num_jobs = instance_generator.generate(save_path=instance_path)
 
         # 2. 用这个新实例创建一个全新的环境
-        env = SchedulingEnv(instance_path, config)
+        env = SchedulingEnv(num_machines, num_jobs, config)
 
-        # 3. 重置环境和相关状态
+        # 3. 重置环境和相关状态, 加载新的环境，得到一个 observation
         state = env.reset()
         done = False
         temp_objective = 1
@@ -268,4 +271,4 @@ def train():
 
 
 if __name__ == '__main__':
-    train()
+    train(save_to_csv=False)

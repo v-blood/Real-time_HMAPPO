@@ -18,7 +18,7 @@ class SchedulingEnv:
     这是智能体直接交互的对象。
     """
 
-    def __init__(self, instance_path, config):
+    def __init__(self, num_machines, initial_jobs, config):
         """
         初始化环境。
 
@@ -26,7 +26,10 @@ class SchedulingEnv:
         instance_path (str): 要加载的实例文件所在的目录路径。
         config (Config): 包含所有参数的配置对象。
         """
-        self.instance_path = instance_path
+
+        self.initial_num_machines = num_machines
+        self.initial_jobs = initial_jobs  # 直接存储传入的工件列表
+
         self.config = config
 
         # 初始化内部组件
@@ -42,7 +45,7 @@ class SchedulingEnv:
         重置环境到初始状态，并返回第一个观察值。
         """
         # 1. 加载实例数据并初始化物理模拟器
-        num_machines, jobs = load_instance_from_csv(self.instance_path)
+        num_machines, jobs = self.initial_num_machines, self.initial_jobs
         self.simulation = Fjsp(num_machines, jobs)
 
         # 2. 重置特征提取器的内部状态
