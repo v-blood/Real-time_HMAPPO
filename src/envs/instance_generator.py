@@ -2,11 +2,10 @@ import csv
 import os
 import random
 import math
-from tqdm import tqdm
+
 
 # 假设 Job 和 Operation 类定义在 simulation_environment.py 文件中
 from src.envs.fjsp import Job, Operation
-
 
 
 def load_instance_from_csv(dir_path):

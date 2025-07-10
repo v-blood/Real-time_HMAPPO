@@ -242,6 +242,8 @@ def assign_machine(sim, unit, rule_index):
     # ----------------------------------------------------------
     # 1. 确定可选的空闲机器
     # ----------------------------------------------------------
+    machine_ids = []
+
     first_op = unit.operations[0]
 
     if unit.constraint_type == 'homogeneous':
@@ -299,8 +301,7 @@ def assign_machine(sim, unit, rule_index):
         if machine_to_assign:
             machine_ids = [machine_to_assign.id]
             sim.apply_action(unit, machine_ids)
-            return True
-    return False
+    return machine_ids
 
 
 def _call_machine_rule(sim, unit, machines, rule_index):

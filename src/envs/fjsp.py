@@ -6,6 +6,7 @@
 """
 import heapq
 import itertools
+import logging
 
 
 class Operation:
@@ -245,6 +246,8 @@ class Fjsp:
         """
         向前走一步，处理下一个事件。
         如果事件队列为空，则返回 False，表示仿真结束。
+
+        取出事件，并且处理事件
         """
         if not self.event_queue:
             return False
@@ -252,6 +255,7 @@ class Fjsp:
         # 从事件队列中取出时间最早的事件
         event_time, _, event_type, event_data = heapq.heappop(self.event_queue)
 
+        # 将仿真时间直接“跳跃”到这个事件的发生时间
         self.current_time = event_time
 
         # 根据事件类型调用不同的处理函数
@@ -267,11 +271,18 @@ class Fjsp:
         job.status = 'waiting'
         self.uncompleted_jobs[job.id] = job
 
-    def _handle_operation_completion(self, machine_id):
-        """处理工序完成事件。"""
-        machine = self.machines[machine_id]
-        job_id = machine.current_job_id
+    def _handle_operation_completion(self, completion_data):
+        """
+        处理工序完成事件。
+        参数:
+        completion_data (dict): 一个包含 {job_id, op_id, machine_id} 的字典。
+        """
 
+        job_id = completion_data['job_id']
+        op_id = completion_data['op_id']
+        machine_id = completion_data['machine_id']
+
+        machine = self.machines[machine_id]
         # 释放机器
         machine.release()
 
@@ -286,6 +297,9 @@ class Fjsp:
         ...  # todo
 
     def apply_action(self, unit, machine_ids):
+        # logger = logging.getLogger("debug_logger")
+        # logger.info(f"processing unit: {repr(unit)}")
+        # logger.info(f"selected machines: {machine_ids}")
         """
         todo 这部分逻辑我后边回头再看看
         执行一个调度决策 (完整版)。
@@ -313,8 +327,11 @@ class Fjsp:
             job.advance_to_next_op()
             job.last_op_completion_time = completion_time
 
+            # 创建包含完整信息的事件数据
+            event_data = {'job_id': job.id, 'op_id': operation.op_id, 'machine_id': machine.id}
+
             unique_id = next(self.unique_counter)
-            heapq.heappush(self.event_queue, (completion_time, unique_id, 'OPERATION_COMPLETION', machine.id))
+            heapq.heappush(self.event_queue, (completion_time, unique_id, 'OPERATION_COMPLETION', event_data))
 
         # ======================================================
         # 分支 2: 同构无等待链
@@ -341,8 +358,11 @@ class Fjsp:
             job.advance_to_next_op(steps=len(unit.operations))
             job.last_op_completion_time = final_completion_time
 
+            # 创建包含完整信息的事件数据 (注意，我们只关心链的结束)
+            event_data = {'job_id': job.id, 'op_id': unit.operations[-1].op_id, 'machine_id': machine.id}
+
             unique_id = next(self.unique_counter)
-            heapq.heappush(self.event_queue, (final_completion_time, unique_id, 'OPERATION_COMPLETION', machine.id))
+            heapq.heappush(self.event_queue, (final_completion_time, unique_id, 'OPERATION_COMPLETION', event_data))
 
         # ======================================================
         # 分支 3: 异构无等待对
@@ -381,10 +401,14 @@ class Fjsp:
             job.advance_to_next_op(steps=2)
             job.last_op_completion_time = final_finish_time2  # 更新为链的最终完成时间
 
+            # 为两个工序分别创建包含完整信息的事件
+            event_data1 = {'job_id': job.id, 'op_id': op1.op_id, 'machine_id': m1.id}
+            event_data2 = {'job_id': job.id, 'op_id': op2.op_id, 'machine_id': m2.id}
+
             unique_id = next(self.unique_counter)
             # 为两个工序分别添加完成事件
-            heapq.heappush(self.event_queue, (final_finish_time1, unique_id, 'OPERATION_COMPLETION', m1.id))
-            heapq.heappush(self.event_queue, (final_finish_time2, unique_id, 'OPERATION_COMPLETION', m2.id))
+            heapq.heappush(self.event_queue, (final_finish_time1, unique_id, 'OPERATION_COMPLETION', event_data1))
+            heapq.heappush(self.event_queue, (final_finish_time2, unique_id, 'OPERATION_COMPLETION', event_data2))
 
     def is_decision_needed(self):
         """

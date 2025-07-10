@@ -83,12 +83,6 @@ def train_debug_load_one_instance(problematic_instance_path):
     # 直接指定有问题的实例路径
     print(f"--- [DEBUG MODE] 正在加载有问题的实例: {problematic_instance_path} ---")
 
-    # 从文件加载到内存
-    num_machines, jobs_list = load_instance_from_csv(problematic_instance_path)
-
-    # 创建一个固定的环境
-    env = SchedulingEnv(num_machines, jobs_list, config)
-
     # 使用 tqdm 包装 range(1, max_epochs + 1)
     # desc="Training Epochs" 设置了进度条的描述文字
     epoch_pbar = tqdm(range(1, max_epochs + 1), desc="Training Epochs")
@@ -108,6 +102,12 @@ def train_debug_load_one_instance(problematic_instance_path):
         # 用于 obj 累加损失的变量
         epoch_obj_actor_losses = []
         epoch_obj_critic_losses = []
+
+        # 从文件加载到内存
+        num_machines, jobs_list = load_instance_from_csv(problematic_instance_path)
+
+        # 创建一个固定的环境
+        env = SchedulingEnv(num_machines, jobs_list, config)
 
         # 3. 重置环境和相关状态
         state = env.reset()
@@ -226,37 +226,37 @@ def train_debug_load_one_instance(problematic_instance_path):
         avg_obj_actor_loss = np.mean(epoch_obj_actor_losses) if epoch_obj_actor_losses else 0
         avg_obj_critic_loss = np.mean(epoch_obj_critic_losses) if epoch_obj_critic_losses else 0
 
-        # with open(log_filepath, 'a', newline='') as f:
-        #     writer = csv.writer(f)
-        #     writer.writerow([epoch, current_epoch_reward, current_epoch_length,
-        #                      avg_job_actor_loss, avg_job_critic_loss, avg_machine_actor_loss,
-        #                      avg_machine_critic_loss, avg_obj_actor_loss, avg_obj_critic_loss])
-        #
-        # if epoch % save_model_freq == 0:
-        #     # 可以在这里保留一个简单的保存提示
-        #     tqdm.write(f"--- Epoch {epoch}: 正在保存模型 ---")
-        #
-        #     # 保存 ObjectiveAgent 的 Actor 和 Critic 网络
-        #     torch.save(objective_agent.actor.state_dict(),
-        #                os.path.join(model_dir, f'objective_agent_actor_{epoch}.pth'))
-        #     torch.save(objective_agent.critic.state_dict(),
-        #                os.path.join(model_dir, f'objective_agent_critic_{epoch}.pth'))
-        #
-        #     # 保存 JobAgent 的 Actor 和 Critic 网络
-        #     torch.save(job_agent.actor.state_dict(), os.path.join(model_dir, f'job_agent_actor_{epoch}.pth'))
-        #     torch.save(job_agent.critic.state_dict(), os.path.join(model_dir, f'job_agent_critic_{epoch}.pth'))
-        #
-        #     # 保存 MachineAgent 的 Actor 和 Critic 网络
-        #     torch.save(machine_agent.actor.state_dict(), os.path.join(model_dir, f'machine_agent_actor_{epoch}.pth'))
-        #     torch.save(machine_agent.critic.state_dict(), os.path.join(model_dir, f'machine_agent_critic_{epoch}.pth'))
-        #
-        #     tqdm.write("模型保存成功！")
-        #     tqdm.write("-" * 50)
+        with open(log_filepath, 'a', newline='') as f:
+            writer = csv.writer(f)
+            writer.writerow([epoch, current_epoch_reward, current_epoch_length,
+                             avg_job_actor_loss, avg_job_critic_loss, avg_machine_actor_loss,
+                             avg_machine_critic_loss, avg_obj_actor_loss, avg_obj_critic_loss])
+
+        if epoch % save_model_freq == 0:
+            # 可以在这里保留一个简单的保存提示
+            tqdm.write(f"--- Epoch {epoch}: 正在保存模型 ---")
+
+            # 保存 ObjectiveAgent 的 Actor 和 Critic 网络
+            torch.save(objective_agent.actor.state_dict(),
+                       os.path.join(model_dir, f'objective_agent_actor_{epoch}.pth'))
+            torch.save(objective_agent.critic.state_dict(),
+                       os.path.join(model_dir, f'objective_agent_critic_{epoch}.pth'))
+
+            # 保存 JobAgent 的 Actor 和 Critic 网络
+            torch.save(job_agent.actor.state_dict(), os.path.join(model_dir, f'job_agent_actor_{epoch}.pth'))
+            torch.save(job_agent.critic.state_dict(), os.path.join(model_dir, f'job_agent_critic_{epoch}.pth'))
+
+            # 保存 MachineAgent 的 Actor 和 Critic 网络
+            torch.save(machine_agent.actor.state_dict(), os.path.join(model_dir, f'machine_agent_actor_{epoch}.pth'))
+            torch.save(machine_agent.critic.state_dict(), os.path.join(model_dir, f'machine_agent_critic_{epoch}.pth'))
+
+            tqdm.write("模型保存成功！")
+            tqdm.write("-" * 50)
 
     print("=" * 50)
     print("训练结束！")
 
 
 if __name__ == '__main__':
-    problematic_instance_path = "data/epoch_6_instance"
+    problematic_instance_path = "data2/问题环境/epoch_11_instance"
     train_debug_load_one_instance(problematic_instance_path)

@@ -44,11 +44,6 @@ def train(save_to_csv=True):
     print(f"日志将保存在: {log_filepath}")
     print(f"模型将保存在: {model_dir}")
 
-    # 初始化日志文件
-    with open(log_filepath, 'w', newline='') as f:
-        writer = csv.writer(f)
-        writer.writerow(['Epoch', 'Total_Reward', 'Episode_Length'])
-
     # --- 创建智能体和经验缓冲区 ---
     objective_agent = ObjectiveAgent(config, device)
     job_agent = JobAgent(config, device)
@@ -73,6 +68,7 @@ def train(save_to_csv=True):
     print("初始化完成，开始训练！")
     print("=" * 50)
 
+    # 初始化日志文件
     with open(log_filepath, 'w', newline='') as f:
         writer = csv.writer(f)
         writer.writerow(['Epoch', 'Total_Reward', 'Episode_Length',
@@ -157,17 +153,6 @@ def train(save_to_csv=True):
             # --------------------------------------------------
             state, reward, done, _ = env.step(action, temp_objective)
             current_epoch_reward += reward
-
-            # # <<<< 新增调试代码 >>>>
-            # if current_epoch_length % 100 == 0:  # 每100步打印一次状态
-            #     print(f"  [Debug] Epoch {epoch}, Step {current_epoch_length}: "
-            #           f"Uncompleted Jobs: {len(env.simulation.uncompleted_jobs)}, "
-            #           f"Event Queue Size: {len(env.simulation.event_queue)}")
-            #
-            # if current_epoch_length > 5000:  # 设置一个超长的步数作为超时保护
-            #     print(f"  [Error] Epoch {epoch} 超时！可能存在死循环。强制结束。")
-            #     done = True  # 强制跳出循环
-            # # <<<< 调试代码结束 >>>>
 
             # 奖励和结束标志对两个低层智能体是共享的
             job_memory.rewards.append(reward)
@@ -271,4 +256,4 @@ def train(save_to_csv=True):
 
 
 if __name__ == '__main__':
-    train(save_to_csv=False)
+    train(save_to_csv=True)

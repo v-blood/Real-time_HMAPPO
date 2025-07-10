@@ -8,7 +8,7 @@
 /dataSources.local.xml
 
 # Data and logs (这些通常很大，不适合放在Git里)
-/data/
+/data*/
 /logs/
 /models/
 
