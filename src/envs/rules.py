@@ -7,7 +7,7 @@
 import random
 import numpy as np
 
-from src.envs.defs import SchedulingUnit
+from src.envs.structures import SchedulingUnit
 
 """
 这个模块实现了论文中定义的所有调度规则。
@@ -35,7 +35,7 @@ def _get_tardy_jobs_set(sim, jobs):
     if not sim.machines:
         return set()
 
-    T_cur = np.mean([m.available_time for m in sim.machines])
+    T_cur = np.mean([m.get_earliest_available_time() for m in sim.machines])
     tardy_jobs_set = set()
 
     for job in jobs:
@@ -90,7 +90,7 @@ def _job_rule_1(sim, jobs):
     目标是最小化因迟到带来的总体损失，而不是简单地减少总迟到时间
     """
     tardy_jobs = list(_get_tardy_jobs_set(sim, jobs))
-    T_cur = np.mean([m.available_time for m in sim.machines]) if sim.machines else 0
+    T_cur = np.mean([m.get_earliest_available_time() for m in sim.machines]) if sim.machines else 0
 
     if not tardy_jobs:
         def score(job):
@@ -112,7 +112,7 @@ def _job_rule_1(sim, jobs):
 def _job_rule_2(sim, jobs):
     """规则2: 论文中的 Job Selection Rule 2 - 精确实现"""
     tardy_jobs = list(_get_tardy_jobs_set(sim, jobs))
-    T_cur = np.mean([m.available_time for m in sim.machines]) if sim.machines else 0
+    T_cur = np.mean([m.get_earliest_available_time() for m in sim.machines]) if sim.machines else 0
 
     if not tardy_jobs:
         def score(job):
@@ -138,7 +138,7 @@ def _job_rule_3(sim, jobs):
     计分方式根据工件是否预估会拖期而有所不同。
     """
     # 预计算 T_cur，因为它对所有工件都是共享的
-    T_cur = np.mean([m.available_time for m in sim.machines]) if sim.machines else 0.0
+    T_cur = np.mean([m.get_earliest_available_time() for m in sim.machines]) if sim.machines else 0.0
 
     def score(job):
         """
@@ -177,7 +177,7 @@ def _job_rule_3(sim, jobs):
 def _job_rule_4(sim, jobs):
     """规则4: 论文中的 Job Selection Rule 4 - 最终精确实现"""
     tardy_jobs = list(_get_tardy_jobs_set(sim, jobs))
-    T_cur = np.mean([m.available_time for m in sim.machines]) if sim.machines else 0.0
+    T_cur = np.mean([m.get_earliest_available_time() for m in sim.machines]) if sim.machines else 0.0
 
     if not tardy_jobs:
         # "和平时期": 优先处理刚开始的工件
@@ -231,222 +231,148 @@ def _job_rule_5(sim, jobs):
 
 def assign_machine(sim, unit, rule_index):
     """
-    根据给定的规则索引，为调度单元选择机器并执行调度。
-    在 agent 与环境交互的时候，先选择 job, 判断该 job 的下一道工序类型：
-        {
-        normal, 以该工序为一个调度单元
-        homogeneous, 以工序链组成一个调度单元
-        heterogeneous, 以工序对组成一个调度单元
-        }
+    为调度单元选择最优的机器，并立即注册这个调度决策。
     """
-    # ----------------------------------------------------------
-    # 1. 确定可选的空闲机器
-    # ----------------------------------------------------------
-    machine_ids = []
-
-    first_op = unit.operations[0]
-
-    if unit.constraint_type == 'homogeneous':
-        # 对于同构链，需要找到所有工序的公共可用机器
-        common_machines = set(first_op.available_machines)
-        for op in unit.operations[1:]:
-            common_machines.intersection_update(op.available_machines)
-        candidate_machine_ids = list(common_machines)
-    else:
-        # 对于普通或异构工序，只考虑第一个工序的可选机器
-        candidate_machine_ids = first_op.available_machines
-
-    # 筛选出当前空闲的机器
-    idle_candidate_machines = [m for m in sim.machines if m.id in candidate_machine_ids and m.status == 'idle']
-
-    if not idle_candidate_machines:
-        # 没有可用的机器，无法调度
-        return False
-    # ----------------------------------------------------------
-    # 2. 执行调度
-    # ----------------------------------------------------------
-    # 对于异构情况，还需要为第二个工序选择机器
     if unit.constraint_type == 'heterogeneous':
-        op1, op2 = unit.operations[0], unit.operations[1]
-        # 1. 为 Op1 选择机器
-        # 创建一个临时的、只包含Op1的unit，以便复用规则函数
-        temp_unit_op1 = SchedulingUnit(unit.job_id, [op1], 'normal')
-        m1 = _call_machine_rule(sim, temp_unit_op1, idle_candidate_machines, rule_index)
+        best_choice = _call_heterogeneous_machine_rule(sim, unit, rule_index)
+    else:
+        # 同构工序或者普通工序
+        # 确定 first_op 的候选机器, 同构链中工序的机器候选集相同
+        first_op = unit.operations[0]
+        candidate_machines = [sim.machines[m_id] for m_id in first_op.available_machines]
+        # 调用规则函数，它返回一个包含(machine, start_time, finish_time)的元组
+        best_choice = _call_machine_rule(sim, unit, candidate_machines, rule_index)
 
-        if not m1:
-            return  # 如果没选出第一台机器，则无法继续
+    # 2. 执行调度
+    if best_choice:
+        # 对于异构对，best_choice 应该包含两台机器和它们的时间
+        if unit.constraint_type == 'heterogeneous':
+            m1, s1, f1, m2, s2, f2 = best_choice
+            sim.apply_action_heterogeneous(unit, m1.id, s1, f1, m2.id, s2, f2)
+        else:
+            machine, start_time, finish_time = best_choice
+            sim.apply_action(unit, machine.id, start_time, finish_time)
 
-        # 2. 为 Op2 选择机器
-        # 候选机器是所有能处理Op2的空闲机器，且不能是m1
-        idle_machines_for_op2 = [
-            m for m in sim.machines
-            if m.status == 'idle' and m.id in op2.available_machines and m.id != m1.id
-        ]
-        if not idle_machines_for_op2:
-            return False # 没有可用的第二台机器
+        # todo:为了写入 log 日志便于 debug,暂时把 best_choice 返回来
+        return best_choice
 
-        # 再次调用同一个规则
-        temp_unit_op2 = SchedulingUnit(unit.job_id, [op2], 'normal')
-        m2 = _call_machine_rule(sim, temp_unit_op2, idle_machines_for_op2, rule_index)
-
-        if not m2:
-            return False  # 如果没选出第二台机器，则无法继续
-
-        # 3. 组合决策并执行
-        machine_ids = [m1.id, m2.id]
-        sim.apply_action(unit, machine_ids)
-
-    else:  # 普通或同构工序
-        machine_to_assign = _call_machine_rule(sim, unit, idle_candidate_machines, rule_index)
-        if machine_to_assign:
-            machine_ids = [machine_to_assign.id]
-            sim.apply_action(unit, machine_ids)
-    return machine_ids
+    # todo:为了写入 log 日志便于 debug,暂时把 best_choice 返回来
+    return best_choice
 
 
-def _call_machine_rule(sim, unit, machines, rule_index):
-    """一个辅助函数，用于调用具体的规则函数。"""
+def _call_machine_rule(sim, unit, machines, rule_index, last_op_completion_time=None):
+    """为一个工序或者工序链选出一台机器。"""
+
     if rule_index == 0:
-        return _machine_rule_1_EAT(sim, unit, machines)
+        return _get_best_choice_by_score(sim, unit, machines, lambda m, s, f, p: s, last_op_completion_time)
     elif rule_index == 1:
-        return _machine_rule_2_LU(sim, unit, machines)
+        score_func = lambda m, s, f, p: m.total_workload / (m.get_earliest_available_time() + 1e-6)
+        return _get_best_choice_by_score(sim, unit, machines, score_func, last_op_completion_time)
     elif rule_index == 2:
-        return _machine_rule_3_LW(sim, unit, machines)
+        return _get_best_choice_by_score(sim, unit, machines, lambda m, s, f, p: m.total_workload, last_op_completion_time)
     elif rule_index == 3:
-        return _machine_rule_4_SPT(sim, unit, machines)
+        return _get_best_choice_by_score(sim, unit, machines, lambda m, s, f, p: p, last_op_completion_time)
     elif rule_index == 4:
-        return _machine_rule_5_EFT(sim, unit, machines)
+        return _get_best_choice_by_score(sim, unit, machines, lambda m, s, f, p: f, last_op_completion_time)
     elif rule_index == 5:
         return _machine_rule_6_Random(sim, unit, machines)
     else:
         raise ValueError(f"未知的机器分配规则索引: {rule_index}")
 
-def _machine_rule_1_EAT(sim, unit, machines):
-    """规则1: 最早可用时间 (Earliest Available Time, EAT)"""
-    # C_{i,j-1} 是 job.last_op_completion_time
+
+def _calculate_unit_proc_time(unit, machine):
+    """计算一个调度单元在特定机器上的总加工时间。"""
+    return sum(op.processing_times[machine.id] for op in unit.operations)
+
+
+def _get_best_choice_by_score(sim, unit, machines, score_func, find_min=True, last_op_completion_time=None):
+    """
+    一个通用的辅助函数，用于为普通和同构单元寻找最优选择。
+    """
+    # 该工序的前序完成时间
+    if last_op_completion_time is None:
+        job = sim.uncompleted_jobs[unit.job_id]
+        last_op_completion_time = job.last_op_completion_time
+
+    best_choices = []  # 不再只存一个，而是存所有得分最优的选项
+    best_score = float('inf') if find_min else float('-inf')
+
+    for machine in machines:
+        # 1. 计算开始和结束时间
+        start_time = max(machine.get_earliest_available_time(), last_op_completion_time)
+        proc_time = _calculate_unit_proc_time(unit, machine)
+        finish_time = start_time + proc_time
+
+        # 2. 计算得分
+        current_score = score_func(machine, start_time, finish_time, proc_time)
+
+        # 3. 更新最优选择
+        if (find_min and current_score < best_score) or (not find_min and current_score > best_score):
+            best_score = current_score
+            best_choices = [(machine, start_time, finish_time)]
+        elif current_score == best_score:
+            # 发现了得分相同的选项，将其加入列表
+            best_choices.append((machine, start_time, finish_time))
+
+    # 如果找到了任何最优选择，就从列表中随机返回一个
+    if best_choices:
+        return random.choice(best_choices)
+
+    # todo: 这里应该弹出报错，而不是返回 None, 肯定会选出一个机器的
+    # 如果没有找到任何选择（例如，machines列表为空），返回None
+    return None
+
+
+def _call_heterogeneous_machine_rule(sim, unit, rule_index):
+    """
+    为异构对选择机器，严格遵循论文中描述的两步贪心法。
+    """
+    op1, op2 = unit.operations[0], unit.operations[1]
     job = sim.uncompleted_jobs[unit.job_id]
-    # 机器的实际可用时间是 max(机器自身空闲时间, 工件前序工序完成时间)
-    return min(machines, key=lambda m: max(m.available_time, job.last_op_completion_time))
 
+    # --- 第一步: 为 Op1 选择最优机器 M1 ---
+    candidate_machines_m1 = [sim.machines[m_id] for m_id in op1.available_machines]
 
-def _machine_rule_2_LU(sim, unit, machines):
-    """规则2: 最低利用率 (Lowest Utilization)"""
+    # 调用规则函数，为Op1找到最优选择
+    # 我们需要一个临时的、只包含Op1的unit
+    temp_unit_op1 = SchedulingUnit(unit.job_id, [op1], 'normal')
+    choice1 = _call_machine_rule(sim, temp_unit_op1, candidate_machines_m1, rule_index)
+    m1, s1, f1 = choice1
 
-    def get_util(machine):
-        return machine.total_workload / machine.available_time if machine.available_time > 0 else 0
+    # --- 第二步: 基于第一步的结果，为 Op2 选择最优机器 M2 ---
+    # T_earliest 就是 f1
+    T_earliest = f1
 
-    return min(machines, key=get_util)
+    # op_2 的候选机器, instance_generator add_no_wait... 的时候, 检查并避免了“死胡同”情况
+    candidate_machines_m2 = [sim.machines[m_id] for m_id in op2.available_machines if m_id != m1.id]
 
+    if not candidate_machines_m2:
+        print("="*10 + "异构工序机器选择错误" + "="*10)
+        print(f"job_id = {job.id}, op_1: {op1.op_id}")
 
-def _machine_rule_3_LW(sim, unit, machines):
-    """规则3: 最低负载 (Lowest Workload)"""
-    return min(machines, key=lambda m: m.total_workload)
+    # 工序 2 的 last_op_completion_time = T_earliest
+    temp_unit_op2 = SchedulingUnit(unit.job_id, [op2], 'normal')
+    choice2 = _call_machine_rule(sim, temp_unit_op2, candidate_machines_m2, rule_index,
+                                        last_op_completion_time=T_earliest)
+    if not choice2:
+        raise ValueError("异构工序机器选择错误")
 
+    m2, s2, f2 = choice2
 
-def _machine_rule_4_SPT(sim, unit, machines):
-    """规则4: 最短处理时间 (Shortest Processing Time, SPT)"""
-
-    # 对于链，应该考虑整个链的总加工时间
-    def get_total_spt(machine):
-        return sum(op.processing_times[machine.id] for op in unit.operations)
-
-    return min(machines, key=get_total_spt)
-
-
-def _machine_rule_5_EFT(sim, unit, machines):
-    """规则5: 最早完成时间 (Earliest Finish Time, EFT)"""
-    job = sim.uncompleted_jobs[unit.job_id]
-
-    def get_eft(machine):
-        start_time = max(machine.available_time, job.last_op_completion_time)
-        total_processing_time = sum(op.processing_times[machine.id] for op in unit.operations)
-        return start_time + total_processing_time
-
-    return min(machines, key=get_eft)
+    # 返回完整的、可能带有等待的调度方案
+    return (m1, s1, f1, m2, s2, f2)
 
 
 def _machine_rule_6_Random(sim, unit, machines):
     """规则6: 随机选择"""
-    return random.choice(machines)
+    if not machines: return None
+
+    job = sim.uncompleted_jobs[unit.job_id]
+    random_machine = random.choice(machines)
+    proc_time = _calculate_unit_proc_time(unit, random_machine)
+    start_time = max(random_machine.get_earliest_available_time(), job.last_op_completion_time)
+    finish_time = start_time + proc_time
+
+    return random_machine, start_time, finish_time
 
 
-# ==========================================================
-# Section 3: 主程序入口 (用于测试)
-# ==========================================================
-
-if __name__ == '__main__':
-
-    # 为了测试，需要一个模拟的Fjsp环境
-
-    # 动态导入
-    import sys, os
-
-    project_root = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..'))
-    sys.path.insert(0, project_root)
-    from src.envs.fjsp import Fjsp, Job, Operation, Machine
-
-    # ================== 修正测试代码 ==================
-
-    print("--- 测试工件选择规则 ---")
-
-    # 为测试工件创建至少一个工序
-    op1 = Operation(1, 0, [0], {0: 10})
-    op2 = Operation(2, 0, [1], {1: 15})
-
-    # 创建工件时传入非空的工序列表
-    job1 = Job(1, [op1], 10, 100, 1)  # 到达早
-    job2 = Job(2, [op2], 20, 90, 5)  # 截止日期早，优先级高
-
-    mock_sim = Fjsp(num_machines=2, initial_jobs=[])
-    mock_sim.uncompleted_jobs = {1: job1, 2: job2}
-
-    # 现在 j.is_completed() 会返回 False, 测试可以正常进行
-
-    # 测试规则
-    selected = select_job(mock_sim, 0)  # 规则1: 最早到达
-    print(f"规则1 (最早到达) 选择: Job {selected.id}")
-    assert selected.id == 1
-
-    selected = select_job(mock_sim, 1)  # 规则2: 最早截止
-    print(f"规则2 (最早截止) 选择: Job {selected.id}")
-    assert selected.id == 2
-
-    selected = select_job(mock_sim, 2)  # 规则3: 最高优先级
-    print(f"规则3 (最高优先级) 选择: Job {selected.id}")
-    assert selected.id == 2
-
-    selected = select_job(mock_sim, 4)  # 规则5: 随机
-    print(f"规则5 (随机) 选择: Job {selected.id}")
-    assert selected.id in [1, 2]
-    print("工件选择规则测试通过!\n")
-
-    print("--- 测试机器分配规则 ---")
-    op_to_schedule = Operation(1, 0, [0, 1], {0: 10, 1: 20})
-    # 我们只需要一个工件来测试机器分配
-    job_for_machine_test = Job(1, [op_to_schedule], 0, 50, 1)
-
-    # 创建一个新的、干净的模拟器
-    sim_for_machine_test = Fjsp(num_machines=2, initial_jobs=[])
-    sim_for_machine_test.uncompleted_jobs = {1: job_for_machine_test}
-
-    sim_for_machine_test.machines[0].available_time = 15
-    sim_for_machine_test.machines[1].available_time = 10  # M1 更早可用
-    sim_for_machine_test.machines[0].total_workload = 100
-    sim_for_machine_test.machines[1].total_workload = 120  # M0 负载更低
-    sim_for_machine_test.current_time = 12
-
-    # 测试规则1: EAT
-    assign_machine(sim_for_machine_test, job_for_machine_test, 0)
-    print(f"规则1 (EAT) 决策后，机器1的状态: {sim_for_machine_test.machines[1].status}")
-    assert sim_for_machine_test.machines[1].status == 'busy'  # 应该选择M1
-
-    # 重置状态以测试下一个规则
-    sim_for_machine_test.machines[1].release()
-    sim_for_machine_test.machines[1].total_workload -= op_to_schedule.processing_times[1]  # 回滚
-    job_for_machine_test.current_op_index = 0  # 回滚工件进度
-
-    # 测试规则4: SPT
-    assign_machine(sim_for_machine_test, job_for_machine_test, 3)
-    print(f"规则4 (SPT) 决策后，机器0的状态: {sim_for_machine_test.machines[0].status}")
-    assert sim_for_machine_test.machines[0].status == 'busy'  # 应该选择M0，因为其加工时间更短
-    print("机器分配规则测试通过!")

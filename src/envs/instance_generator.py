@@ -3,9 +3,7 @@ import os
 import random
 import math
 
-
-# 假设 Job 和 Operation 类定义在 simulation_environment.py 文件中
-from src.envs.fjsp import Job, Operation
+from src.envs.structures import Job, Operation
 
 
 def load_instance_from_csv(dir_path):
@@ -298,42 +296,66 @@ class InstanceGenerator:
         # 异构约束需要成对出现，所以预算也必须是偶数
         remaining_hetero_budget = hetero_budget if hetero_budget % 2 == 0 else hetero_budget - 1
 
-        while remaining_hetero_budget >= 2:
-            found_spot = -1
-            # 寻找一个长度为2的空闲物理空间
-            for start_idx in eligible_indices:
-                if (start_idx + 1) in eligible_indices:
-                    found_spot = start_idx
-                    break
+        # 复制并随机打乱索引列表，以消除位置偏见
+        shuffled_eligible_indices = eligible_indices[:]
+        random.shuffle(shuffled_eligible_indices)
 
-            if found_spot != -1:
-                # 应用异构约束
-                operations[found_spot].no_wait_type = 'heterogeneous'
+        indices_to_remove = []
+        for start_idx in shuffled_eligible_indices:
+            if remaining_hetero_budget < 2: break
+            if start_idx not in eligible_indices: continue
+
+            # 检查这个位置是否可以作为异构对的起点
+            if (start_idx + 1) in eligible_indices:
+                op1 = operations[start_idx]
+                op2 = operations[start_idx + 1]
+
+                # ======================================================
+                # <<<< 核心逻辑: 验证并修复异构对的可解性 >>>>
+                # ======================================================
+                m_set1 = set(op1.available_machines)
+                m_set2 = set(op2.available_machines)
+
+                # 检查是否是“死胡同”情况
+                if len(m_set2) == 1 and m_set2.issubset(m_set1):
+                    # 是死胡同，需要修复！
+                    # 方案：为 Op2 增加一个不在 m_set1 中的新可选机器
+                    all_machines = set(range(self.num_machines))
+                    possible_new_machines = list(all_machines - m_set1)
+
+                    if possible_new_machines:
+                        new_machine_id = random.choice(possible_new_machines)
+                        op2.available_machines.append(new_machine_id)
+                        op2.processing_times[new_machine_id] = random.randint(*self.params['processing_time'])
+                    else:
+                        # 这种情况极少发生（m_set1包含了所有机器），我们跳过这个位置
+                        continue
+
+                # 现在我们保证了这个异构对是可解的
+                operations[start_idx].no_wait_type = 'heterogeneous'
                 remaining_hetero_budget -= 2
-                eligible_indices.remove(found_spot)
-                eligible_indices.remove(found_spot + 1)
-            else:
-                # 找不到任何长度为2的空闲位置了，结束
-                break
+                indices_to_remove.extend([start_idx, start_idx + 1])
+
+        for idx in sorted(list(set(indices_to_remove)), reverse=True):
+            if idx in eligible_indices:
+                eligible_indices.remove(idx)
 
     def _apply_homogeneous_constraint(self, operations, start_idx, chain_len):
         """将同构约束应用于一系列工序。"""
         ops_in_chain = operations[start_idx: start_idx + chain_len]
 
-        # 计算公共可用机器
-        common_machines = set(ops_in_chain[0].available_machines)
-        for op in ops_in_chain[1:]:
-            common_machines.intersection_update(op.available_machines)
+        # 1. 为整个链条，只生成一次可选机器集和加工时间
+        num_avail_machines = random.randint(*self.params['avail_machines_per_op'])
+        common_available_machines = sorted(random.sample(range(self.num_machines), k=num_avail_machines))
 
-        if not common_machines: return  # 没有公共机器，无法形成同构链
-
-        # 更新链上所有工序
-        common_machines = sorted(list(common_machines))
+        # 2. 将这个共享的机器集和对应的加工时间，强制赋给链上的每一个工序
         for op in ops_in_chain:
-            op.available_machines = common_machines
-            op.processing_times = {m: op.processing_times[m] for m in common_machines if m in op.processing_times}
+            op.available_machines = common_available_machines
+            # 为每个工序在这些公共机器上生成独立的加工时间
+            op.processing_times = {m_id: random.randint(*self.params['processing_time']) for m_id in
+                                   common_available_machines}
 
-        # 标记起点
+        # 3. 标记起点
         operations[start_idx].no_wait_type = 'homogeneous'
         operations[start_idx].no_wait_successors = chain_len - 1
 

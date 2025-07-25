@@ -86,7 +86,7 @@ class FeatureExtractor:
         f1_m = float(num_machines)
 
         workloads = [m.total_workload for m in machines]
-        available_times = [m.available_time for m in machines]
+        available_times = [m.get_earliest_available_time() for m in machines]
 
         # 特征 2 & 3: 平均/标准差机器利用率 (U_ave, U_std)
         utilization_rates = [(w / t) if t > 0 else 0.0 for w, t in zip(workloads, available_times)]
@@ -126,8 +126,8 @@ class FeatureExtractor:
         if not uncompleted_jobs or total_uncompleted_ops == 0:
             f9_Tard_e, f10_Tard_a = 0.0, 0.0
         else:
-            T_cur = np.mean([m.available_time for m in sim.machines])
-            min_machine_available_time = min(m.available_time for m in sim.machines)
+            T_cur = np.mean([m.get_earliest_available_time() for m in sim.machines])
+            min_machine_available_time = min(m.get_earliest_available_time() for m in sim.machines)
 
             # 计算特征 9: 预估延迟率
             estimated_tardy_ops = 0
@@ -153,96 +153,3 @@ class FeatureExtractor:
         return f4_CRO, f5_CRJ_ave, f6_CRJ_std, f9_Tard_e, f10_Tard_a
 
 
-if __name__ == '__main__':
-    # 动态添加项目根目录到Python路径，以解决相对导入问题
-    project_root = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..'))
-    sys.path.insert(0, project_root)
-
-    from src.envs.fjsp import Job, Operation, Machine
-
-
-    # 创建一个可控的模拟环境对象用于测试
-    class MockFjsp:
-        def __init__(self, num_m=5):
-            self.machines = [Machine(i) for i in range(num_m)]
-            self.uncompleted_jobs = {}
-            self.completed_jobs = []
-            self.current_time = 0.0
-            for m in self.machines:
-                m.total_workload = 0.0
-
-    NUM_MACHINES_FOR_TEST = 5
-
-    print("--- 测试场景 1: 初始空环境 ---")
-    mock_sim_empty = MockFjsp(num_m=NUM_MACHINES_FOR_TEST)
-    extractor = FeatureExtractor()
-    initial_state = extractor.get_state(mock_sim_empty)
-
-    print("Initial state shape:", initial_state.shape)
-    print("Initial state (V_t, D_t):\n", initial_state)
-
-    # ================== 修正后的断言 1 ==================
-    v_t_initial = initial_state[:10]
-    d_t_initial = initial_state[10:]
-
-    # 1. 验证 V_t 部分：只有第一个特征 f1_m (机器数) 不为零
-    assert v_t_initial[0] == NUM_MACHINES_FOR_TEST, "第一个特征应该是机器数"
-    assert np.all(v_t_initial[1:] == 0), "除了机器数，V_t 的其他初始特征都应为零"
-
-    # 2. 验证 D_t 部分：由于 V_{t-1} 是全零，D_t 应该等于 V_t
-    assert np.allclose(d_t_initial, v_t_initial), "初始差分向量 D_t 应该等于 V_t"
-    # ====================================================
-    print("测试通过!\n")
-
-    print("--- 测试场景 2: 有内容的环境 ---")
-    # 重置提取器以获得干净的 V_{t-1}
-    extractor.reset()
-    mock_sim_full = MockFjsp(num_m=NUM_MACHINES_FOR_TEST)
-    # 手动填充环境数据
-    ops1 = [Operation(0, i, [i % 5], {(i % 5): 10}) for i in range(5)]
-    job1 = Job(0, ops1, 0, 80, 2)
-    job1.current_op_index = 2
-    job1.last_op_completion_time = 25.0
-    mock_sim_full.uncompleted_jobs = {0: job1}
-
-    for i in range(2):
-        mock_sim_full.machines[i].total_workload = 10 + i * 5
-        mock_sim_full.machines[i].available_time = 20 + i * 5
-
-    state1 = extractor.get_state(mock_sim_full)
-    print("State 1 shape:", state1.shape)
-    v1 = state1[:10]
-    d1 = state1[10:]
-    print("Core features V_t at t1:\n", v1)
-    print("Diff features D_t at t1 (V_t - 0):\n", d1)
-    # ================== 修正后的断言 2 ==================
-    # 验证 D_t 仍然等于 V_t，因为 V_{t-1} 是零
-    assert np.allclose(v1, d1), "在第一次非空调用时，D_t 应该等于 V_t"
-    # ====================================================
-    print("测试通过!\n")
-
-    print("--- 测试场景 3: 环境变化后的差分计算 ---")
-    # 模拟环境变化
-    mock_sim_full.machines[0].total_workload += 15
-    mock_sim_full.machines[0].available_time += 15
-    job1.current_op_index += 1
-    job1.last_op_completion_time += 15
-
-    state2 = extractor.get_state(mock_sim_full)
-    v2 = state2[:10]
-    d2 = state2[10:]
-
-    print("Core features V_t at t2:\n", v2)
-    print("Diff features D_t at t2 (V_t(2) - V_t(1)):\n", d2)
-
-    # ================== 修正后的断言 3 ==================
-    # 核心验证：D_t = V_t - V_{t-1}
-    assert np.allclose(d2, v2 - v1), "差分向量 D_t(2) 应该等于 V_t(2) - V_t(1)"
-
-    # 验证 f1_m 的差分应该是0
-    assert d2[0] == 0, "机器总数是静态的，其差分应为0"
-
-    # 验证其他部分有变化
-    assert np.any(d2[1:] != 0), "动态特征的差分不应为零"
-    # ====================================================
-    print("测试通过!")

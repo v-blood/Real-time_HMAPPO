@@ -57,12 +57,12 @@ def train(save_to_csv=True):
     max_epochs = training_params['epochs']
     update_timestep = training_params['agent_update_freq']  # M in paper
     obj_update_freq = training_params['objective_update_freq']  # C in paper
+    high_level_update_period = obj_update_freq * update_timestep  # M * C in paper
     save_model_freq = 100  # 每100个epoch保存一次模型
-
-    timestep_counter = 0
 
     # 用于记录每个epoch的统计数据
     epoch_rewards = []
+    # 记录每个 epoch 智能体做了多少决策
     epoch_lengths = []
 
     print("初始化完成，开始训练！")
@@ -71,7 +71,7 @@ def train(save_to_csv=True):
     # 初始化日志文件
     with open(log_filepath, 'w', newline='') as f:
         writer = csv.writer(f)
-        writer.writerow(['Epoch', 'Total_Reward', 'Episode_Length',
+        writer.writerow(['Epoch', 'Total_Reward', 'Timestep_counter',
                          'Avg_Job_Actor_Loss', 'Avg_Job_Critic_Loss',
                          'Avg_Machine_Actor_Loss', 'Avg_Machine_Critic_Loss',
                          'Avg_Obj_Actor_Loss', 'Avg_Obj_Critic_Loss'])
@@ -98,11 +98,14 @@ def train(save_to_csv=True):
         # 用于 obj 累加损失的变量
         epoch_obj_actor_losses = []
         epoch_obj_critic_losses = []
+
+        # 每个 epoch 的决策步
+        timestep_counter = 0
+
         # 1. 生成一个新的随机实例
         instance_path = None
         if save_to_csv:
             instance_path = os.path.join("data", f"epoch_{epoch}_instance")
-
         num_machines, num_jobs = instance_generator.generate(save_path=instance_path)
 
         # 2. 用这个新实例创建一个全新的环境
@@ -113,107 +116,108 @@ def train(save_to_csv=True):
         done = False
         temp_objective = 1
         current_epoch_reward = 0
-        current_epoch_length = 0
-        # 内部循环，直到一个 episode 结束
+
+        # 修正后的主循环部分
         while not done:
-            timestep_counter += 1
-            current_epoch_length += 1
 
-            # --------------------------------------------------
-            # a. 高层决策 (Objective Agent) - 每 C 步执行一次
-            # --------------------------------------------------
-            if timestep_counter % obj_update_freq == 0:
-                obj_action, obj_logprob = objective_agent.select_action(state)
-                temp_objective = obj_action + 1
+            # 如果不需要重调度，就推进时间直到下一个事件
+            if not done and env.simulation.event_queue:
+                # 推进仿真时间
+                env.simulation.step()
 
-                obj_memory.states.append(state)
-                obj_memory.actions.append(obj_action)
-                obj_memory.logprobs.append(obj_logprob)
+                # 推进时间后，状态需要更新
+                state = env.feature_extractor.get_state(env.simulation)
+                done = env.is_done()
 
-            # --------------------------------------------------
-            # b. 低层决策 (Job & Machine Agents) - 每一步都执行
-            # --------------------------------------------------
-            low_level_state = np.concatenate([state, [temp_objective]])
+            # 检查是否需要重调度
+            if env.simulation.reschedule_request:
+                # a. 将重调度请求消耗掉
+                env.simulation.reschedule_request = False
 
-            job_action, job_logprob = job_agent.select_action(low_level_state)
-            machine_action, machine_logprob = machine_agent.select_action(low_level_state)
-            action = (job_action, machine_action)
+                timestep_counter += 1
 
-            # 将经验分别存入各自的缓冲区
-            job_memory.states.append(low_level_state)
-            job_memory.actions.append(job_action)
-            job_memory.logprobs.append(job_logprob)
+                # a. 高层决策
+                if timestep_counter % obj_update_freq == 0:
+                    obj_action, obj_logprob = objective_agent.select_action(state)
+                    temp_objective = obj_action + 1
+                    obj_memory.states.append(state)
+                    obj_memory.actions.append(obj_action)
+                    obj_memory.logprobs.append(obj_logprob)
 
-            machine_memory.states.append(low_level_state)
-            machine_memory.actions.append(machine_action)
-            machine_memory.logprobs.append(machine_logprob)
+                # b. 低层决策
+                low_level_state = np.concatenate([state, [temp_objective]])
+                job_action, job_logprob = job_agent.select_action(low_level_state)
+                machine_action, machine_logprob = machine_agent.select_action(low_level_state)
+                action = (job_action, machine_action)
 
-            # --------------------------------------------------
-            # c. 与环境交互
-            # --------------------------------------------------
-            state, reward, done, _ = env.step(action, temp_objective)
-            current_epoch_reward += reward
+                # c. 存储经验
+                job_memory.states.append(low_level_state)
+                job_memory.actions.append(job_action)
+                job_memory.logprobs.append(job_logprob)
+                machine_memory.states.append(low_level_state)
+                machine_memory.actions.append(machine_action)
+                machine_memory.logprobs.append(machine_logprob)
 
-            # 奖励和结束标志对两个低层智能体是共享的
-            job_memory.rewards.append(reward)
-            job_memory.is_terminals.append(done)
-            machine_memory.rewards.append(reward)
-            machine_memory.is_terminals.append(done)
+                # d. 与环境交互
+                state, reward, done, _ = env.step(action, temp_objective)
 
-            # 高层智能体的奖励是低层奖励的累加
-            if timestep_counter % obj_update_freq == 0:
-                # 计算从上一次高层决策到现在的累积奖励
-                accumulated_reward = sum(job_memory.rewards[-obj_update_freq:])
-                obj_memory.rewards.append(accumulated_reward)
-                obj_memory.is_terminals.append(done)
+                current_epoch_reward += reward
 
-            # --------------------------------------------------
-            # d. 更新网络
-            # 从 memory 中取出经验数据, 进行网络更新
-            # --------------------------------------------------
-            # 每隔 M 个时间步，更新一次低层智能体
-            if timestep_counter % update_timestep == 0:
-                # 增加保护，确保缓冲区里有数据才更新
-                if len(job_memory.rewards) > 0:
-                    job_actor_loss, job_critic_loss = job_agent.update(job_memory)
-                    epoch_job_actor_losses.append(job_actor_loss)
-                    epoch_job_critic_losses.append(job_critic_loss)
+                job_memory.rewards.append(reward)
+                job_memory.is_terminals.append(done)
+                machine_memory.rewards.append(reward)
+                machine_memory.is_terminals.append(done)
 
-                    machine_actor_loss, machine_critic_loss = machine_agent.update(machine_memory)
-                    epoch_machine_actor_losses.append(machine_actor_loss)
-                    epoch_machine_critic_losses.append(machine_critic_loss)
+                # 高层决策累计的奖励
+                if timestep_counter % obj_update_freq == 0:
+                    accumulated_reward = sum(job_memory.rewards[-obj_update_freq:]) if job_memory.rewards else 0
+                    obj_memory.rewards.append(accumulated_reward)
+                    obj_memory.is_terminals.append(done)
 
-                    job_memory.clear()
-                    machine_memory.clear()
+                # e. 更新网络
+                if timestep_counter % update_timestep == 0:
+                    if len(job_memory.rewards) > 0:
+                        job_actor_loss, job_critic_loss = job_agent.update(job_memory)
+                        machine_actor_loss, machine_critic_loss = machine_agent.update(machine_memory)
 
-            # 每隔 C*M 个时间步，更新一次高层智能体
-            high_level_update_period = obj_update_freq * update_timestep  # C * M
-            if timestep_counter % high_level_update_period == 0:
-                if len(obj_memory.rewards) > 0:
-                    # print("-" * 30)
-                    # print(f"  T:{timestep_counter} | 正在更新高层 Objective Agent...")
+                        # 将网络更新的损失添加到列表
+                        epoch_job_actor_losses.append(job_actor_loss)
+                        epoch_job_critic_losses.append(job_critic_loss)
+                        epoch_machine_actor_losses.append(machine_actor_loss)
+                        epoch_machine_critic_losses.append(machine_critic_loss)
 
-                    obj_actor_loss, obj_critic_loss = objective_agent.update(obj_memory)
-                    epoch_obj_actor_losses.append(obj_actor_loss)
-                    epoch_obj_critic_losses.append(obj_critic_loss)
+                        job_memory.clear()
+                        machine_memory.clear()
 
-                    obj_memory.clear()
+                if timestep_counter % high_level_update_period == 0:
+                    if len(obj_memory.rewards) > 0:
+                        obj_actor_loss, obj_critic_loss = objective_agent.update(obj_memory)
+
+                        # 将网络更新的损失添加到列表
+                        epoch_obj_actor_losses.append(obj_actor_loss)
+                        epoch_obj_critic_losses.append(obj_critic_loss)
+
+                        obj_memory.clear()
+
+
+            elif not env.simulation.event_queue:
+                # 如果事件队列空了，但还没结束，说明所有任务都已调度，等待完成
+                # if env.simulation.uncompleted_jobs:
+                #     logger.info(f"!!! WARNING: Event queue is empty but still have uncompleted jobs !!!")
+                done = True
 
         # --------------------------------------------------
         # e. Epoch 结束后的日志记录和模型保存
         # --------------------------------------------------
         epoch_rewards.append(current_epoch_reward)
-        epoch_lengths.append(current_epoch_length)
+        epoch_lengths.append(timestep_counter)
         avg_reward_last_10 = np.mean(epoch_rewards[-10:])
 
         # 使用 set_postfix 方法来动态更新进度条右侧的信息
         epoch_pbar.set_postfix({
             'Avg_Reward': f'{avg_reward_last_10:.2f}',
-            'Last_Length': current_epoch_length
+            'Timestep_counter': timestep_counter
         })
-
-        avg_reward = np.mean(epoch_rewards[-10:])
-        avg_length = np.mean(epoch_lengths[-10:])
 
         avg_job_actor_loss = np.mean(epoch_job_actor_losses) if epoch_job_actor_losses else 0
         avg_job_critic_loss = np.mean(epoch_job_critic_losses) if epoch_job_critic_losses else 0
@@ -226,7 +230,7 @@ def train(save_to_csv=True):
 
         with open(log_filepath, 'a', newline='') as f:
             writer = csv.writer(f)
-            writer.writerow([epoch, current_epoch_reward, current_epoch_length,
+            writer.writerow([epoch, current_epoch_reward, timestep_counter,
                              avg_job_actor_loss, avg_job_critic_loss, avg_machine_actor_loss,
                              avg_machine_critic_loss, avg_obj_actor_loss, avg_obj_critic_loss])
 
