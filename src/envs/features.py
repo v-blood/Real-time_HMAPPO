@@ -113,16 +113,16 @@ class FeatureExtractor:
 
         # 特征 4: 总工序完成率 (CRO)
         total_ops = sum(len(j.operations) for j in arrived_jobs)
-        total_completed_ops = sum(j.current_op_index for j in arrived_jobs)
+        total_completed_ops = sum(j.scheduled_op_idx for j in arrived_jobs)
         f4_CRO = total_completed_ops / total_ops if total_ops > 0 else 0.0
 
         # 特征 5 & 6: 平均/标准差工件完成率 (CRJ_ave, CRJ_std)
-        completion_rates = [j.current_op_index / len(j.operations) for j in arrived_jobs if len(j.operations) > 0]
+        completion_rates = [j.scheduled_op_idx / len(j.operations) for j in arrived_jobs if len(j.operations) > 0]
         f5_CRJ_ave = np.mean(completion_rates) if completion_rates else 0.0
         f6_CRJ_std = np.std(completion_rates) if completion_rates else 0.0
 
         # 特征 9 & 10: 延迟率 (Tard_e, Tard_a)
-        total_uncompleted_ops = sum(len(j.operations) - j.current_op_index for j in uncompleted_jobs)
+        total_uncompleted_ops = sum(len(j.operations) - j.scheduled_op_idx for j in uncompleted_jobs)
         if not uncompleted_jobs or total_uncompleted_ops == 0:
             f9_Tard_e, f10_Tard_a = 0.0, 0.0
         else:
@@ -132,13 +132,13 @@ class FeatureExtractor:
             # 计算特征 9: 预估延迟率
             estimated_tardy_ops = 0
             for job in uncompleted_jobs:
-                remaining_ops = job.operations[job.current_op_index:]
+                remaining_ops = job.operations[job.scheduled_op_idx:]
                 if remaining_ops:
                     avg_remaining_time = sum(
                         np.mean(list(op.processing_times.values())) if op.processing_times else 0
                         for op in remaining_ops
                     )
-                    estimated_finish_time = max(T_cur, job.last_op_completion_time) + avg_remaining_time
+                    estimated_finish_time = max(T_cur, job.last_scheduled_op_finish_time) + avg_remaining_time
                     if estimated_finish_time > job.due_date:
                         estimated_tardy_ops += len(remaining_ops)
             f9_Tard_e = estimated_tardy_ops / total_uncompleted_ops  # ETO 中工序的个数 / 总的未完工工序数
@@ -146,8 +146,8 @@ class FeatureExtractor:
             # 计算特征 10: 实际延迟率
             actual_tardy_ops = 0
             for job in uncompleted_jobs:
-                if job.due_date < max(job.last_op_completion_time, min_machine_available_time):
-                    actual_tardy_ops += len(job.operations) - job.current_op_index
+                if job.due_date < max(job.last_scheduled_op_finish_time, min_machine_available_time):
+                    actual_tardy_ops += len(job.operations) - job.scheduled_op_idx
             f10_Tard_a = actual_tardy_ops / total_uncompleted_ops
 
         return f4_CRO, f5_CRJ_ave, f6_CRJ_std, f9_Tard_e, f10_Tard_a

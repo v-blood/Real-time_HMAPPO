@@ -91,13 +91,20 @@ class Job:
         self.arrival_time = arrival_time
         self.due_date = due_date
         self.priority = priority
-        self.last_op_completion_time = 0.0  # 追踪该工件最后一个已调度工序的完工时间
 
-        self.current_op_index = 0
-        self.status = 'pending'
+        # --- 时间属性 --
+        self.last_scheduled_op_finish_time = 0.0   # 追踪该工件最后一个已调度工序的完工时间
+        self.last_completed_op_finish_time = 0.0  # 真实的、基于物理事件的完成时间
+
+        # --- 进度指针 ---
+        self.scheduled_op_idx = 0  # 跟踪调度进度。指向下一个“待调度”的工序索引
+        self.completed_op_idx = 0  # 跟踪物理完成进度。指向下一个“待完成”的工序索引
+
+        # --- 状态属性 ---
+        self.status = 'pending'  # pending, waiting, scheduled, completed
         self.completion_time = None
 
-    def get_next_operation(self):
+    def get_next_operation_to_schedule(self):
         """
         获取当前待调度的工序。
 
@@ -106,33 +113,37 @@ class Job:
         Operation or None
            返回下一个需要被调度的 `Operation` 对象。如果所有工序都已完成，则返回 None。
         """
-        if self.is_completed():
+        if self.is_fully_scheduled():
             return None
-        return self.operations[self.current_op_index]
+        return self.operations[self.scheduled_op_idx]
 
-    def advance_to_next_op(self, steps=1):
+    def advance_schedule_pointer(self, steps=1):
         """
-        将工件的进度指针向前移动指定的步数。
-
-        通常在调度一个或多个（如无等待链）工序后调用。
-
-        参数 (Parameters):
+        推进调度指针
         ----------
         steps : int, optional
            向前移动的工序数量 (默认为 1)。
         """
-        self.current_op_index += steps
+        self.scheduled_op_idx += steps
 
-    def is_completed(self):
+    def advance_completion_pointer(self, steps=1):
+        """推进“物理完成”指针。"""
+        self.completed_op_idx += steps
+
+    def is_fully_scheduled(self):
         """
-        检查工件是否已完成所有工序。
+        检查工件是否已完成所有工序的调度。
 
         返回 (Returns):
         -------
         bool
            如果 `current_op_index` 已经超出了工序列表的范围，则返回 True，否则返回 False。
         """
-        return self.current_op_index >= len(self.operations)
+        return self.scheduled_op_idx >= len(self.operations)
+
+    def is_fully_completed(self):
+        """检查此工件是否所有工序都已物理完成。"""
+        return self.completed_op_idx >= len(self.operations)
 
 
 class Machine:
@@ -213,7 +224,8 @@ class SchedulingUnit:
     """
     job_id: int
     operations: List[Operation]  # 要被一起调度的工序列表
-    constraint_type: str  # 'normal', 'homogeneous', 或 'heterogeneous'
+    # 'normal', 'homogeneous', 或 'heterogeneous' { heterogeneous_part1 heterogeneous_part2 }
+    constraint_type: str
 
     def __repr__(self):
         op_ids = [op.op_id for op in self.operations]

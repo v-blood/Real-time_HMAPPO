@@ -81,6 +81,8 @@ class SchedulingEnv:
         接收一个动作，执行它，然后推进仿真直到下一个重调度点。
         """
         # 0. 获取执行动作前的状态，用于计算奖励
+
+
         old_state = self.feature_extractor.previous_V_t
         # 1. 执行上一个决策点传来的动作
         #    (只有在需要重调度时，action才会有意义)
@@ -108,12 +110,17 @@ class SchedulingEnv:
         return new_state, reward, done, {}
 
     def is_done(self):
+        # todo: 完成调度决策后是不是就可以 done 了, 没必要判断 self.sim.uncompleted_jobs 了
         """检查仿真是否已结束。"""
         return not self.simulation.uncompleted_jobs and not self.simulation.event_queue
 
     def _create_scheduling_unit(self, job):
         """根据工件的下一个工序，创建调度单元。"""
-        next_op = job.get_next_operation()
+        next_op = job.get_next_operation_to_schedule()
+
+        # 如果已完全调度，返回None
+        if not next_op:
+            return None
 
         if next_op.no_wait_type == 'homogeneous':
             num_ops = 1 + next_op.no_wait_successors

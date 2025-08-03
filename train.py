@@ -105,7 +105,7 @@ def train(save_to_csv=True):
         # 1. 生成一个新的随机实例
         instance_path = None
         if save_to_csv:
-            instance_path = os.path.join("data", f"epoch_{epoch}_instance")
+            instance_path = os.path.join("data", f"{run_id}", f"epoch_{epoch}_instance")
         num_machines, num_jobs = instance_generator.generate(save_path=instance_path)
 
         # 2. 用这个新实例创建一个全新的环境

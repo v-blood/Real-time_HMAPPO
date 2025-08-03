@@ -73,6 +73,7 @@ def debug_specific_instance(instance_path, device):
 
             # 打印事件处理后的状态
             sim = env.simulation
+            # todo: 什么类型的 event 要不要加上，这样子 log 日志会更加清晰一些
             logger.info(f"\n" + "=" * 20 + f" Event Processed at Sim Time: {sim.current_time:.2f} " + "=" * 20)
             logger.info(f"Uncompleted Jobs: {len(sim.uncompleted_jobs)} | Event Queue Size: {len(sim.event_queue)}")
 
@@ -183,6 +184,7 @@ if __name__ == '__main__':
 
     # 在这里指定你要调试的那个实例的路径
     problem_instance_to_debug = "data2/问题环境/epoch_12_instance"
+    # problem_instance_to_debug = "data/2025-07-27_12-01-40/epoch_1_instance"
 
     if not os.path.exists(problem_instance_to_debug):
         print(f"错误: 调试实例路径不存在: '{problem_instance_to_debug}'")

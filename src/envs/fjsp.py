@@ -34,7 +34,9 @@ class Fjsp:
         # 事件队列: (event_time, event_type, event_data)
         self.event_queue = []
 
+        # 未完工工件
         self.uncompleted_jobs = {}
+        # 已完工工件
         self.completed_jobs = []
 
         # 创建一个唯一的、无限的计数器
@@ -65,6 +67,14 @@ class Fjsp:
 
         取出事件，并且处理事件
         """
+
+        import logging
+        logger = logging.getLogger('debug_logger')  # 获取你的调试logger
+
+        # 为了避免日志过长，只打印前5个事件
+        queue_snapshot = [f"({evt[0]:.2f}, {evt[2]})" for evt in sorted(self.event_queue)[:5]]
+        logger.debug(f"[QUEUE PEEK] at t={self.current_time:.2f}, queue_top_5: {queue_snapshot}")
+
         if not self.event_queue:
             return False
 
@@ -99,10 +109,25 @@ class Fjsp:
 
     def _handle_operation_completion(self, event_data):
         """
-        处理工序完成事件 (最终版)。
+        处理工序完成事件
         """
         machine_id, completed_unit = event_data
         job_id = completed_unit.job_id
+        job = self.uncompleted_jobs.get(job_id)
+
+        # 更新工件进度
+        if not job:
+            return  # 工件可能已经完成了
+
+        job.last_completed_op_finish_time = self.current_time
+        job.advance_completion_pointer(steps=len(completed_unit.operations))
+
+        # 3. 检查工件是否真正“物理完成”
+        if job.is_fully_completed():
+            job.status = 'completed'
+            job.completion_time = self.current_time
+            # 只有在物理完成后，才从 uncompleted_jobs 移除
+            self.completed_jobs.append(self.uncompleted_jobs.pop(job_id))
 
         # 更新机器状态和日程表
         self.machines[machine_id].update_state(self.current_time)
@@ -114,19 +139,6 @@ class Fjsp:
             # todo 返回值用作 log 日志
             return -1, machine_id
 
-        # 更新工件进度
-        job = self.uncompleted_jobs.get(job_id)
-        if job:
-            # 只有在处理一个单元的最后一个部分时，才推进工件进度
-            # (对于普通和同构，只有一个部分；对于异构，有2个)
-            if completed_unit.constraint_type != 'heterogeneous_part1':
-                job.advance_to_next_op(steps=len(completed_unit.operations))
-
-            # 检查工件是否全部完成
-            if job.is_completed():
-                job.status = 'completed'
-                job.completion_time = self.current_time
-                self.completed_jobs.append(self.uncompleted_jobs.pop(job_id))
 
     def _handle_machine_breakdown(self, machine_id):
         ...  # todo
@@ -143,14 +155,22 @@ class Fjsp:
 
         # 2. 更新工件的“最后一个已调度工序的完成时间”
         #    对于同构链，这个 f1 就是整个链的最终完成时间
-        job.last_op_completion_time = finish_time
+        job.last_scheduled_op_finish_time = finish_time
 
-        # 更新工件和机器的状态
-        job.advance_to_next_op(steps=len(unit.operations))
+        # 推进工件的调度指针
+        job.advance_schedule_pointer(steps=len(unit.operations))
+
+        # 检查工件是否全部完成,
+        # 当一个工件被完全调度后，可以更新其状态，但不要从 uncompleted_jobs 移除
+        if job.is_fully_scheduled():
+            job.status = 'scheduled'
+
+        # 更新机器的状态,
         machine.update_state(self.current_time)
 
         # 3. 将这个任务的“完成事件”添加到全局事件队列
         unique_id = next(self.unique_counter)
+
         # 事件的数据现在是 (machine_id, unit)，方便处理时知道是哪个单元完成了
         heapq.heappush(self.event_queue, (finish_time, unique_id, 'OPERATION_COMPLETION', (machine.id, unit)))
 
@@ -172,10 +192,15 @@ class Fjsp:
         m2.add_to_schedule(unit2, s2, f2)
 
         # 3. 更新工件的“最后一个已调度工序的完成时间”为第二个工序的完成时间
-        job.last_op_completion_time = f2
+        job.last_scheduled_op_finish_time = f2
 
         # 更新工件和机器的状态
-        job.advance_to_next_op(steps=2)
+        job.advance_schedule_pointer(steps=2)
+
+        # 检查工件是否全部完成
+        if job.is_fully_scheduled():
+            job.status = 'completed'
+
         m1.update_state(self.current_time)
         m2.update_state(self.current_time)
 

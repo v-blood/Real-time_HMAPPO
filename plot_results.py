@@ -54,8 +54,8 @@ def plot_training_results(log_dir):
     # 子图 3: Episode 长度曲线
     # --------------------------------------------------
     ax3 = axs[2]
-    ax3.plot(df['Epoch'], df['Episode_Length'], label='Episode Length', alpha=0.6, color='green')
-    length_moving_avg = df['Episode_Length'].rolling(window=50, min_periods=1).mean()
+    ax3.plot(df['Epoch'], df['Timestep_counter'], label='Episode Length', alpha=0.6, color='green')
+    length_moving_avg = df['Timestep_counter'].rolling(window=50, min_periods=1).mean()
     ax3.plot(df['Epoch'], length_moving_avg, label='Moving Average (50 epochs)', color='purple', linewidth=2)
     ax3.set_xlabel('Epoch')
     ax3.set_ylabel('Number of Steps')
