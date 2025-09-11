@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project version="4">
+  <component name="WebServers">
+    <option name="servers">
+      <webServer id="67885e95-4468-43db-bab3-ee4b17ad6fff" name="a100">
+        <fileTransfer rootFolder="/home/billy21101/zhaoliming/real-time" accessType="SFTP" host="222.23.213.213" port="24" sshConfigId="1b3bd895-d0c4-467e-9cbf-cc1d0ed3c94e" sshConfig="billy21101@222.23.213.213:24 password">
+          <advancedOptions>
+            <advancedOptions dataProtectionLevel="Private" keepAliveTimeout="0" passiveMode="true" shareSSLContext="true" />
+          </advancedOptions>
+        </fileTransfer>
+      </webServer>
+    </option>
+  </component>
+</project>

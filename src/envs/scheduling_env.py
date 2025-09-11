@@ -69,9 +69,6 @@ class SchedulingEnv:
         #         # 如果下一个事件是未来的事件，就停止处理
         #         break
 
-        # 初始时，新工件到达就是一个重调度点
-        self.simulation.reschedule_request = True
-
         # 3. 获取并返回初始状态
         initial_state = self.feature_extractor.get_state(self.simulation)
         return initial_state
@@ -80,9 +77,11 @@ class SchedulingEnv:
         """
         接收一个动作，执行它，然后推进仿真直到下一个重调度点。
         """
+        # 默认清空日志变量
+        self.unit = None
+        self.machine_ids = []
+
         # 0. 获取执行动作前的状态，用于计算奖励
-
-
         old_state = self.feature_extractor.previous_V_t
         # 1. 执行上一个决策点传来的动作
         #    (只有在需要重调度时，action才会有意义)
@@ -90,7 +89,8 @@ class SchedulingEnv:
             selected_job = select_job(self.simulation, action[0])
             if selected_job:
                 unit = self._create_scheduling_unit(selected_job)
-                best_choice = assign_machine(self.simulation, unit, action[1])
+                if unit:
+                    best_choice = assign_machine(self.simulation, unit, action[1])
 
                 # todo: log 日志使用
                 self.unit = unit
@@ -112,7 +112,14 @@ class SchedulingEnv:
     def is_done(self):
         # todo: 完成调度决策后是不是就可以 done 了, 没必要判断 self.sim.uncompleted_jobs 了
         """检查仿真是否已结束。"""
-        return not self.simulation.uncompleted_jobs and not self.simulation.event_queue
+        # return not self.simulation.uncompleted_jobs and not self.simulation.event_queue
+
+        # 检查是否还有可调度的工序, 如果没有则仿真结束
+        jobs_to_schedule = [j for j in self.simulation.uncompleted_jobs.values() if not j.is_fully_scheduled()]
+        if not jobs_to_schedule:
+            return True
+
+
 
     def _create_scheduling_unit(self, job):
         """根据工件的下一个工序，创建调度单元。"""

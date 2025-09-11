@@ -149,6 +149,7 @@ class Fjsp:
         """
         machine = self.machines[machine_id]
         job = self.uncompleted_jobs[unit.job_id]
+        if not job: return  # 安全检查
 
         # 1. 将这个任务添加到机器的日程表中
         machine.add_to_schedule(unit, start_time, finish_time)

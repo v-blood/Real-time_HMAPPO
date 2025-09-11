@@ -73,7 +73,9 @@ def plot_training_results(log_dir):
 
 if __name__ == '__main__':
     # 使用方法：将这里的路径替换为您最新的日志目录路径
-    latest_log_dir = "logs/2023-10-28_15-30-00"  # 这是一个示例
+    # latest_log_dir = "logs/2023-10-28_15-30-00"  # 这是一个示例
+
+    latest_log_dir = "logs"  # 这是一个示例
 
     # 自动寻找最新的日志目录
     log_root = "logs"

@@ -236,7 +236,7 @@ MACHINE_RULE_DISPATCHER = MachineRules()  # 创建一个 MachineRules 的实例
 
 
 def select_job(sim, rule_index):
-    """根据索引，调用对应的工件选择规则。"""
+    """根据索引，调用对应的工件选择规则, 根据对应的规则, 会选取相应的工件"""
     jobs_to_schedule = [j for j in sim.uncompleted_jobs.values() if not j.is_fully_scheduled()]
     if not jobs_to_schedule:
         return None

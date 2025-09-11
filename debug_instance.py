@@ -63,16 +63,11 @@ def debug_specific_instance(instance_path, device):
     while not done and timestep_counter < max_steps:
 
         # 如果不需要重调度，就推进时间直到下一个事件
-        if not done and env.simulation.event_queue:
+        if env.simulation.event_queue:
             # 推进仿真时间
             env.simulation.step()
 
-            # 推进时间后，状态需要更新
-            state = env.feature_extractor.get_state(env.simulation)
-            done = env.is_done()
-
             # 打印事件处理后的状态
-            sim = env.simulation
             # todo: 什么类型的 event 要不要加上，这样子 log 日志会更加清晰一些
             logger.info(f"\n" + "=" * 20 + f" Event Processed at Sim Time: {sim.current_time:.2f} " + "=" * 20)
             logger.info(f"Uncompleted Jobs: {len(sim.uncompleted_jobs)} | Event Queue Size: {len(sim.event_queue)}")
@@ -157,12 +152,6 @@ def debug_specific_instance(instance_path, device):
             logger.info(f"Action Executed. Reward: {reward:.2f}, Done: {done}")
             logger.info(f"processing unit {repr(env.unit)}")
             logger.info(f"selected machine_ids {env.machine_ids}")
-
-        elif not env.simulation.event_queue:
-            # 如果事件队列空了，但还没结束，说明所有任务都已调度，等待完成
-            if env.simulation.uncompleted_jobs:
-                logger.info(f"!!! WARNING: Event queue is empty but still have uncompleted jobs !!!")
-            done = True
 
     summary = ""
     if done:

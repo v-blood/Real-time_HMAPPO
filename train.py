@@ -125,10 +125,6 @@ def train(save_to_csv=True):
                 # 推进仿真时间
                 env.simulation.step()
 
-                # 推进时间后，状态需要更新
-                state = env.feature_extractor.get_state(env.simulation)
-                done = env.is_done()
-
             # 检查是否需要重调度
             if env.simulation.reschedule_request:
                 # a. 将重调度请求消耗掉
@@ -198,13 +194,6 @@ def train(save_to_csv=True):
                         epoch_obj_critic_losses.append(obj_critic_loss)
 
                         obj_memory.clear()
-
-
-            elif not env.simulation.event_queue:
-                # 如果事件队列空了，但还没结束，说明所有任务都已调度，等待完成
-                # if env.simulation.uncompleted_jobs:
-                #     logger.info(f"!!! WARNING: Event queue is empty but still have uncompleted jobs !!!")
-                done = True
 
         # --------------------------------------------------
         # e. Epoch 结束后的日志记录和模型保存
