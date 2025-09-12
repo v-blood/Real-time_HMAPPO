@@ -5,6 +5,7 @@ import csv
 from datetime import datetime
 from tqdm import tqdm
 
+from evaluate import evaluate_and_plot
 # 导入我们项目中的所有模块
 # 假设 train.py 位于项目根目录，与 src 平级
 from src.configs.params_config import Config
@@ -58,7 +59,12 @@ def train(save_to_csv=True):
     update_timestep = training_params['agent_update_freq']  # M in paper
     obj_update_freq = training_params['objective_update_freq']  # C in paper
     high_level_update_period = obj_update_freq * update_timestep  # M * C in paper
-    save_model_freq = 100  # 每100个epoch保存一次模型
+    save_model_freq = 1  # 每100个epoch保存一次模型 如果 save_model = 1,表示验证训练性能
+
+    # --- 新增: 定义验证参数 ---
+    validation_instance_path = "data/validation_instance"
+    validation_log_filepath = os.path.join(log_dir, "validation_log.csv")
+    validation_freq = 10  # 每 10 个 epoch 验证一次
 
     # 用于记录每个epoch的统计数据
     epoch_rewards = []
@@ -75,6 +81,11 @@ def train(save_to_csv=True):
                          'Avg_Job_Actor_Loss', 'Avg_Job_Critic_Loss',
                          'Avg_Machine_Actor_Loss', 'Avg_Machine_Critic_Loss',
                          'Avg_Obj_Actor_Loss', 'Avg_Obj_Critic_Loss'])
+
+    # --- 新增: 初始化验证日志文件 ---
+    with open(validation_log_filepath, 'w', newline='') as f:
+        writer = csv.writer(f)
+        writer.writerow(['Epoch', 'TWT', 'U_ave', 'W_std'])
 
     # --- 创建实例生成器 ---
     instance_generator = InstanceGenerator(config.generation_params)
@@ -224,25 +235,43 @@ def train(save_to_csv=True):
                              avg_machine_critic_loss, avg_obj_actor_loss, avg_obj_critic_loss])
 
         if epoch % save_model_freq == 0:
-            # 可以在这里保留一个简单的保存提示
-            tqdm.write(f"--- Epoch {epoch}: 正在保存模型 ---")
+            # # 可以在这里保留一个简单的保存提示
+            # tqdm.write(f"--- Epoch {epoch}: 正在保存模型 ---")
 
             # 保存 ObjectiveAgent 的 Actor 和 Critic 网络
             torch.save(objective_agent.actor.state_dict(),
-                       os.path.join(model_dir, f'objective_agent_actor_{epoch}.pth'))
+                       os.path.join(model_dir, f'objective_agent_actor.pth'))
             torch.save(objective_agent.critic.state_dict(),
-                       os.path.join(model_dir, f'objective_agent_critic_{epoch}.pth'))
+                       os.path.join(model_dir, f'objective_agent_critic.pth'))
 
             # 保存 JobAgent 的 Actor 和 Critic 网络
-            torch.save(job_agent.actor.state_dict(), os.path.join(model_dir, f'job_agent_actor_{epoch}.pth'))
-            torch.save(job_agent.critic.state_dict(), os.path.join(model_dir, f'job_agent_critic_{epoch}.pth'))
+            torch.save(job_agent.actor.state_dict(), os.path.join(model_dir, f'job_agent_actor.pth'))
+            torch.save(job_agent.critic.state_dict(), os.path.join(model_dir, f'job_agent_critic.pth'))
 
             # 保存 MachineAgent 的 Actor 和 Critic 网络
-            torch.save(machine_agent.actor.state_dict(), os.path.join(model_dir, f'machine_agent_actor_{epoch}.pth'))
-            torch.save(machine_agent.critic.state_dict(), os.path.join(model_dir, f'machine_agent_critic_{epoch}.pth'))
+            torch.save(machine_agent.actor.state_dict(), os.path.join(model_dir, f'machine_agent_actor.pth'))
+            torch.save(machine_agent.critic.state_dict(), os.path.join(model_dir, f'machine_agent_critic.pth'))
 
-            tqdm.write("模型保存成功！")
-            tqdm.write("-" * 50)
+            # 2. 在验证实例上进行评估
+            validation_results = evaluate_and_plot(
+                model_path=model_dir,
+                instance_path=validation_instance_path,
+                show_gantt=False
+            )
+
+            # 3. 记录验证结果
+            if validation_results:
+                with open(validation_log_filepath, 'a', newline='') as f:
+                    writer = csv.writer(f)
+                    writer.writerow([
+                        epoch,
+                        validation_results['TWT'],
+                        validation_results['U_ave'],
+                        validation_results['W_std']
+                    ])
+
+            # tqdm.write("模型保存成功！")
+            # tqdm.write("-" * 50)
 
     print("=" * 50)
     print("训练结束！")
