@@ -3,7 +3,7 @@ import os
 import random
 import math
 
-from src.envs.structures import Job, Operation
+from src.envs.structures import Job, Operation, MachineBreakdown
 
 
 def load_instance_from_csv(dir_path):
@@ -71,7 +71,22 @@ def load_instance_from_csv(dir_path):
             )
             jobs.append(job)
 
-    return num_machines, jobs
+    # --- 核心修改点: 加载机器故障数据 ---
+    breakdowns = []
+    breakdown_filepath = os.path.join(dir_path, 'breakdowns.csv')
+    if os.path.exists(breakdown_filepath):
+        with open(breakdown_filepath, 'r') as f:
+            reader = csv.DictReader(f)
+            for row in reader:
+                breakdown = MachineBreakdown(
+                    machine_id=int(row['machine_id']),
+                    start_time=float(row['start_time']),
+                    repair_time=float(row['repair_time'])
+                )
+                breakdowns.append(breakdown)
+
+    # 返回所有加载的数据
+    return num_machines, jobs, breakdowns
 
 
 class InstanceGenerator:
@@ -94,6 +109,8 @@ class InstanceGenerator:
         self.params = generation_params
         self.num_machines = 0
         self.jobs = []
+        # 新增: 用于存储生成的故障
+        self.breakdowns = []
         self.current_arrival_time = 0.0
 
     def save_to_csv(self, dir_path):
@@ -103,6 +120,7 @@ class InstanceGenerator:
         - `dir_path/instance_meta.txt`: 存储元数据，如机器数量。
         - `dir_path/jobs.csv`: 存储工件信息。
         - `dir_path/operations.csv`: 存储所有工序的详细信息。
+        - `dir_path/breakdowns.csv`: 存储机器故障事件
 
         参数 (Parameters):
         ----------
@@ -158,6 +176,18 @@ class InstanceGenerator:
                     ])
         # tqdm.write("--- 保存成功! ---")
 
+        # --- 核心修改点: 保存机器故障数据 ---
+        breakdown_filepath = os.path.join(dir_path, 'breakdowns.csv')
+        with open(breakdown_filepath, 'w', newline='') as f:
+            writer = csv.writer(f)
+            writer.writerow(['machine_id', 'start_time', 'repair_time'])
+            for breakdown in self.breakdowns:
+                writer.writerow([
+                    breakdown.machine_id,
+                    breakdown.start_time,
+                    breakdown.repair_time
+                ])
+
     def generate(self, save_path=None):
         """
         生成一个全新的随机实例。这是该类的主要公共接口。
@@ -170,17 +200,42 @@ class InstanceGenerator:
         self._reset()
         self._generate_machines()
         self._generate_jobs()
+        self._generate_machine_breakdowns()  # 生成故障并存到 self.breakdowns
+
 
         if save_path:
             self.save_to_csv(save_path)
 
-        return self.num_machines, self.jobs
+        return self.num_machines, self.jobs, self.breakdowns
 
     def _reset(self):
         """重置生成器的内部状态，以便生成一个全新的实例。"""
         self.num_machines = 0
         self.jobs = []
+        self.breakdowns = []  # 重置故障列表
         self.current_arrival_time = 0.0
+
+    def _generate_machine_breakdowns(self):
+        """为每台机器生成一系列遵循泊松分布的故障事件。"""
+        breakdowns = []
+        mtbf = self.params.get('mean_time_between_failure', 475)
+        mttr = self.params.get('mean_time_to_repair', 25)
+
+        if mtbf <= 0:  # 如果 MTBF 无效，则不产生故障
+            return breakdowns
+
+        for machine_id in range(self.num_machines):
+            # 初始故障时间
+            current_time = random.expovariate(1.0 / mtbf)
+            # 在一个典型的时间范围内（例如，总预期工作量的数倍）生成故障
+            # 这里的 20000 是一个启发式的值，确保有足够的故障事件
+            while current_time < 20000:
+                repair_time = random.expovariate(1.0 / mttr)
+                breakdowns.append(MachineBreakdown(machine_id, current_time, repair_time))
+                # 计算下一次故障的时间
+                next_interval = random.expovariate(1.0 / mtbf)
+                current_time += repair_time + next_interval
+        return breakdowns
 
     def _generate_machines(self):
         """根据参数范围，生成机器数量。"""

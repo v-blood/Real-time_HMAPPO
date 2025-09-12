@@ -18,7 +18,7 @@ class SchedulingEnv:
     这是智能体直接交互的对象。
     """
 
-    def __init__(self, num_machines, initial_jobs, config):
+    def __init__(self, num_machines, initial_jobs, initial_breakdowns, config):
         """
         初始化环境。
 
@@ -29,7 +29,7 @@ class SchedulingEnv:
 
         self.initial_num_machines = num_machines
         self.initial_jobs = initial_jobs  # 直接存储传入的工件列表
-
+        self.initial_breakdowns = initial_breakdowns # <--- 修改点 2: 保存 breakdowns
         self.config = config
 
         # 被选中的机器 id 和要加工的单元, debug 用于 log 记录
@@ -49,25 +49,15 @@ class SchedulingEnv:
         重置环境到初始状态，并返回第一个观察值。
         """
         # 1. 加载实例数据并初始化物理模拟器
-        num_machines, jobs = self.initial_num_machines, self.initial_jobs
+        num_machines = self.initial_num_machines
+        jobs = self.initial_jobs
+        breakdowns = self.initial_breakdowns  # <--- 修改点 3: 获取 breakdowns
 
         # 工件到达事件被添加到 event_queue
-        self.simulation = Fjsp(num_machines, jobs)
+        self.simulation = Fjsp(num_machines, jobs, breakdowns, self.config.generation_params)
 
         # 2. 重置特征提取器的内部状态
         self.feature_extractor.reset()
-
-        # # 用于 0 时刻把所有 arrival_time = 0 的工件同时加入 uncompleted_job 中
-        # while self.simulation.event_queue:
-        #     # “窥视”下一个事件的时间戳，但不弹出它
-        #     next_event_time = self.simulation.event_queue[0][0]
-        #
-        #     if next_event_time == 0:
-        #         # 如果是 t=0 的事件，就处理它，这会调用 _handle_job_arrival
-        #         self.simulation.step()
-        #     else:
-        #         # 如果下一个事件是未来的事件，就停止处理
-        #         break
 
         # 3. 获取并返回初始状态
         initial_state = self.feature_extractor.get_state(self.simulation)

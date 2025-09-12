@@ -29,15 +29,12 @@ class Config:
             'priority': (1, 5),  # 工件优先级范围 (Pri) randi[1, 5]
             'mean_interarrival_time': (25, 100),  # 新工件平均到达间隔 (λ_new) randi[25, 100]
             'due_date_tightness': (0.5, 1.5),  # 交付日期紧张系数 (DDT) randf[0.5, 1.5]
-        }
 
-        # ----------------------------------------------------------------------
-        # 2. 仿真动态参数 (对应论文 Table I 的动态部分)
-        # ----------------------------------------------------------------------
-        # 注意：论文中的MTBF/MTTR在我们的仿真环境中尚未实现，但在此处预留位置 todo
-        self.simulation_params = {
+            # 机器故障参数 (对应论文 Table I 的动态部分)
+            'machine_breakdown_rate': 0.1,  # 发生机器故障的概率
             'mean_time_between_failure': 475,  # (λ_MTBF)
             'mean_time_to_repair': 25,  # (λ_MTTR)
+
         }
 
         # ----------------------------------------------------------------------
@@ -79,7 +76,6 @@ class Config:
         return (
             f"Config Instance:\n"
             f"  - Generation: {len(self.generation_params)} params (e.g., m: {self.generation_params['m']})\n"
-            f"  - Simulation: {len(self.simulation_params)} params (e.g., MTBF: {self.simulation_params['mean_time_between_failure']})\n"
             f"  - Training:   {len(self.training_params)} params (e.g., epochs: {self.training_params['epochs']})\n"
         )
 

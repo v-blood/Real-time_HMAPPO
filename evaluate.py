@@ -92,10 +92,10 @@ def evaluate_and_plot():
         if not os.path.exists(INSTANCE_PATH):
             print(f"错误: 找不到实例文件 '{INSTANCE_PATH}'。")
             return
-        num_machines, jobs_list = load_instance_from_csv(INSTANCE_PATH)
+        num_machines, jobs_list, breakdowns = load_instance_from_csv(INSTANCE_PATH)
         instance_path_name = os.path.basename(INSTANCE_PATH)
 
-    env = SchedulingEnv(num_machines, jobs_list, config)
+    env = SchedulingEnv(num_machines, jobs_list, breakdowns, config)
     state = env.reset()
 
     # 为 fjsp 模拟器添加记录功能

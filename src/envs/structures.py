@@ -166,15 +166,26 @@ class Machine:
         # schedule 是一个按“开始时间”排序的列表，存储元组:
         # (start_time, finish_time, job_id, op_id)
         self.schedule = []
+        # 新增属性，用于追踪故障状态
+        self.is_broken = False
 
     def get_earliest_available_time(self):
         """返回这台机器最后一个已安排任务的完成时间。"""
+        if self.is_broken:
+            return float('inf')  # 如果机器故障，则认为是无限晚
         if not self.schedule:
             return 0.0
-        return self.schedule[-1][1]
+        # return self.schedule[-1][1]
+        # 安全地获取最后一个任务的完成时间
+        return max(task[1] for task in self.schedule) if self.schedule else 0.0
 
     def add_to_schedule(self, unit, start_time, finish_time):
         """将一个已决策的调度单元添加到机器的日程表中。"""
+        if self.is_broken:
+            # 增加一个安全检查，理论上不应该发生
+            print(f"警告: 尝试向故障中的机器 {self.id} 添加任务。")
+            return
+
         op = unit.operations[0]
         new_task = (start_time, finish_time, op.job_id, op.op_id)
         self.schedule.append(new_task)
@@ -188,6 +199,13 @@ class Machine:
         【核心改变】根据当前时间和日程表，更新机器的实时状态。
         这个方法应该在每次 Fjsp.step() 处理完一个事件后被调用。
         """
+        # 如果机器是故障状态，则直接返回，其状态由修复事件改变
+        if self.is_broken:
+            self.status = 'broken'
+            self.current_job_id = None
+            self.current_op_id = None
+            return
+
         # 清理已经完成的旧任务
         self.schedule = [task for task in self.schedule if task[1] > current_time]
 
@@ -213,6 +231,16 @@ class Machine:
         return (f"Machine(id={self.id}, status='{self.status}', "
                 f"available_at={available_at:.2f}, "
                 f"queued={len(self.schedule)})")
+
+
+@dataclass
+class MachineBreakdown:
+    """
+    一个数据类，用于存储一次机器故障事件的信息。
+    """
+    machine_id: int
+    start_time: float
+    repair_time: float  # 修复时长，而不是修复完成的绝对时间
 
 
 @dataclass

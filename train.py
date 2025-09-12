@@ -106,10 +106,10 @@ def train(save_to_csv=True):
         instance_path = None
         if save_to_csv:
             instance_path = os.path.join("data", f"{run_id}", f"epoch_{epoch}_instance")
-        num_machines, num_jobs = instance_generator.generate(save_path=instance_path)
+        num_machines, num_jobs, breakdowns = instance_generator.generate(save_path=instance_path)
 
         # 2. 用这个新实例创建一个全新的环境
-        env = SchedulingEnv(num_machines, num_jobs, config)
+        env = SchedulingEnv(num_machines, num_jobs, breakdowns, config)
 
         # 3. 重置环境和相关状态, 加载新的环境，得到一个 observation
         state = env.reset()
